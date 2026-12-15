@@ -1074,6 +1074,22 @@ def test_psys_is_the_measured_total_on_ac(tmp_path):
     assert "measured platform power (RAPL psys)" in out and "not added" in out
 
 
+def test_psys_charge_adds_charge_power(tmp_path):
+    root = make_sysfs(tmp_path / "sys", status="Charging", current_ua=1_000_000)
+    add_psys(root)
+    cfg = dataclasses.replace(CFG, psys_charge=True)
+    s = psys_sampler(tmp_path, root, config=cfg).once(2.0)
+    r = pw.model(s, pw.Calibration(), cfg)
+    assert (r["total_w"], r["total_kind"], r["total_source"]) == (76.0, "measured", "psys")
+    assert r["psys_w"] == 60.0 and r["charge_w"] == 16.0 and r["incomplete"] is False
+    assert "(added: psys_charge = yes)" in pw.render(r)
+
+
+def test_psys_charge_from_config(tmp_path, monkeypatch, capsys):
+    write_config(tmp_path / "cfg", "[estimate]\npsys_charge = yes\n")
+    assert pw.load_config(str(tmp_path / "cfg")).psys_charge is True
+
+
 def test_psys_off_falls_back_to_estimate(tmp_path):
     root = make_sysfs(tmp_path / "sys")
     add_psys(root)

@@ -156,6 +156,7 @@ class Config:
     every_s: float = DEFAULT_ALERT_EVERY_S
     rest_w: float = DEFAULT_REST_W    # rest of system before any calibration
     psys: bool = True                 # use a RAPL psys domain as measured AC power when present
+    psys_charge: bool = False         # add battery charge power to psys (where psys excludes it)
     gpu_enabled: bool = True
     gpu_devices: tuple = ()           # normalised PCI addresses; empty = all discrete GPUs
     path: Path | None = None          # the file the settings were read from, if any
@@ -244,7 +245,8 @@ CONFIG_KEYS = {
     "alert": {"threshold_w": ("threshold_w", _positive_value),
               "sustain_s": ("sustain_s", _nonnegative_value),
               "every_s": ("every_s", _nonnegative_value)},
-    "estimate": {"rest_w": ("rest_w", _rest_value), "psys": ("psys", _psys_value)},
+    "estimate": {"rest_w": ("rest_w", _rest_value), "psys": ("psys", _psys_value),
+                 "psys_charge": ("psys_charge", _yes_no_value)},
     "gpu": {"enabled": ("gpu_enabled", _yes_no_value), "devices": ("gpu_devices", _pci_list_value)},
 }
 
@@ -964,8 +966,12 @@ def model(s, cal, cfg):
         charge = (s.battery_w or 0.0) if charging else 0.0
         if psys is not None:
             # Measured platform power. Whether firmware psys includes battery charge power is
-            # platform-dependent, so charge_w is reported but not added.
+            # platform-dependent, so charge_w is reported but added only with psys_charge = yes
+            # (for platforms whose psys leaves it out).
             total, kind, source, incomplete = psys, "measured", "psys", False
+            if cfg.psys_charge:
+                total += charge
+                incomplete = charging and s.battery_w is None
         else:
             incomplete = cpu is None or gpu_status == "unknown" or (charging and s.battery_w is None)
             total = (cpu or 0.0) + (gpu or 0.0) + cal.rest_w + charge
@@ -1558,7 +1564,9 @@ def render(report, monitor=None, now=None, config_path=None):
                   "Threshold     n/a on battery"]
     else:
         if total_source == "psys":
-            lines += [f"Charge        {_w(r['charge_w'])}  (not added: psys may include it)",
+            added = bool(r["charge_w"]) and r["psys_w"] is not None and r["total_w"] > r["psys_w"]
+            lines += [f"Charge        {_w(r['charge_w'])}  "
+                      + ("(added: psys_charge = yes)" if added else "(not added: psys may include it)"),
                       f"TOTAL         {_w(r['total_w'])}  measured platform power (RAPL psys)"]
         else:
             lower = r.get("total_lower_bound")
