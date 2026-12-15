@@ -39,6 +39,9 @@
 # rest_w = 25
 # auto | off: use a RAPL psys domain, where the platform has one, as measured platform power.
 # psys = auto
+# yes | no: add battery charge power to psys. Set yes where psys leaves charging out: while
+# charging, `power-watch --once --json` shows psys_w well below charge_w.
+# psys_charge = no
 
 [gpu]
 # yes | no: include discrete GPU power (no is the same as --no-gpu).
